@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { parseError } from "@mentorias/auth";
-import { Button, Surface, Text, useTheme } from "react-native-paper";
+import { Button, Surface, Text, TextInput, useTheme } from "react-native-paper";
 
 import SelectableChip from "../components/SelectableChip";
 import {
@@ -62,6 +62,8 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 	const [errors, setErrors] = useState({});
 	const [submitting, setSubmitting] = useState(false);
 	const [submitError, setSubmitError] = useState(null);
+	const [tagSearch, setTagSearch] = useState("");
+	const [expandedCategories, setExpandedCategories] = useState({});
 	// Trava síncrona: o estado "submitting" só vale depois do re-render, então dois toques rápidos
 	// poderiam disparar duas requisições antes dele.
 	const submittingRef = useRef(false);
@@ -128,9 +130,30 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 		}
 	};
 
-	const groups = groupTagsByCategory(tags);
+	const allGroups = groupTagsByCategory(tags);
+	const normalizedSearch = tagSearch.trim().toLowerCase();
+	const groups = normalizedSearch
+		? allGroups
+				.map(group => ({
+					...group,
+					items: group.items.filter(
+						tag =>
+							tag.name.toLowerCase().includes(normalizedSearch) ||
+							group.category.toLowerCase().includes(normalizedSearch)
+					),
+				}))
+				.filter(group => group.items.length > 0)
+		: allGroups;
+	const shouldCollapseByDefault = tags.length > 12;
 	const expertiseCount = expertise.length;
 	const isVoucherRequired = submitError?.code === "voucher_required";
+
+	const handleToggleCategory = category => {
+		setExpandedCategories(current => ({
+			...current,
+			[category]: !current[category],
+		}));
+	};
 
 	return (
 		<ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -192,7 +215,7 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 							Tentar novamente
 						</Button>
 					</View>
-				) : groups.length === 0 ? (
+				) : allGroups.length === 0 ? (
 					<View style={styles.inlineState}>
 						<Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
 							Nenhuma área está disponível no momento.
@@ -202,24 +225,105 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 						</Button>
 					</View>
 				) : (
-					groups.map(group => (
-						<View key={group.category} style={styles.group}>
-							<Text variant="labelLarge" accessibilityRole="header" style={{ color: theme.colors.onSurfaceVariant }}>
-								{group.category}
+					<View style={styles.tagsContainer}>
+						{shouldCollapseByDefault ? (
+							<TextInput
+								mode="outlined"
+								dense
+								placeholder="Buscar área ou tecnologia..."
+								value={tagSearch}
+								onChangeText={setTagSearch}
+								left={<TextInput.Icon icon="magnify" />}
+								right={
+									tagSearch ? (
+										<TextInput.Icon icon="close" onPress={() => setTagSearch("")} />
+									) : null
+								}
+								style={styles.searchInput}
+							/>
+						) : null}
+
+						{groups.length === 0 ? (
+							<Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+								Nenhuma área encontrada para &ldquo;{tagSearch.trim()}&rdquo;.
 							</Text>
-							<View style={styles.chipWrap}>
-								{group.items.map(tag => (
-									<SelectableChip
-										key={tag.name}
-										label={tag.name}
-										selected={expertise.includes(tag.name)}
-										onPress={() => handleToggleExpertise(tag.name)}
-											disabled={submitting}
-									/>
-								))}
-							</View>
-						</View>
-					))
+						) : (
+							groups.map(group => {
+								const isExpanded =
+									!shouldCollapseByDefault ||
+									Boolean(normalizedSearch) ||
+									Boolean(expandedCategories[group.category]);
+								const selectedInGroup = group.items.filter(t => expertise.includes(t.name)).length;
+
+								return (
+									<View
+										key={group.category}
+										style={[
+											styles.group,
+											shouldCollapseByDefault && [
+												styles.accordionGroup,
+												{ borderColor: theme.colors.outlineVariant },
+											],
+										]}>
+										{shouldCollapseByDefault ? (
+											<Pressable
+												onPress={() => handleToggleCategory(group.category)}
+												accessibilityRole="button"
+												accessibilityState={{ expanded: isExpanded }}
+												style={styles.accordionHeader}>
+												<View style={styles.accordionTitleWrap}>
+													<Text
+														variant="titleSmall"
+														accessibilityRole="header"
+														style={{ color: theme.colors.onSurface, fontWeight: "600" }}>
+														{group.category}
+													</Text>
+													<Text
+														variant="bodySmall"
+														style={{ color: theme.colors.onSurfaceVariant }}>
+														{group.items.length} áreas
+														{selectedInGroup > 0
+															? ` · ${selectedInGroup} ${selectedInGroup === 1 ? "marcada" : "marcadas"}`
+															: ""}
+													</Text>
+												</View>
+												<MaterialCommunityIcons
+													name={isExpanded ? "chevron-up" : "chevron-down"}
+													size={22}
+													color={theme.colors.onSurfaceVariant}
+												/>
+											</Pressable>
+										) : (
+											<Text
+												variant="labelLarge"
+												accessibilityRole="header"
+												style={{ color: theme.colors.onSurfaceVariant }}>
+												{group.category}
+											</Text>
+										)}
+
+										{isExpanded ? (
+											<View
+												style={[
+													styles.chipWrap,
+													shouldCollapseByDefault && styles.accordionBody,
+												]}>
+												{group.items.map(tag => (
+													<SelectableChip
+														key={tag.name}
+														label={tag.name}
+														selected={expertise.includes(tag.name)}
+														onPress={() => handleToggleExpertise(tag.name)}
+														disabled={submitting}
+													/>
+												))}
+											</View>
+										) : null}
+									</View>
+								);
+							})
+						)}
+					</View>
 				)}
 			</FormSection>
 
@@ -333,6 +437,34 @@ const styles = StyleSheet.create({
 	},
 	group: {
 		gap: 8,
+	},
+	tagsContainer: {
+		gap: 10,
+	},
+	searchInput: {
+		backgroundColor: "transparent",
+	},
+	accordionGroup: {
+		borderWidth: 1,
+		borderRadius: 14,
+		overflow: "hidden",
+		gap: 0,
+	},
+	accordionHeader: {
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "space-between",
+		paddingHorizontal: 14,
+		paddingVertical: 12,
+		gap: 8,
+	},
+	accordionTitleWrap: {
+		flex: 1,
+		gap: 2,
+	},
+	accordionBody: {
+		paddingHorizontal: 14,
+		paddingBottom: 14,
 	},
 	chipWrap: {
 		flexDirection: "row",

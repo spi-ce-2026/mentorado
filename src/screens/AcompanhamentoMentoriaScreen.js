@@ -6,8 +6,15 @@ import { Button, Chip, Divider, Surface, Text, useTheme } from "react-native-pap
 
 import { mentorProfileService } from "../services/mentorProfileService";
 import { mentorshipService } from "../services/mentorshipService";
+import { getSemanticColors } from "../theme";
 import {
+	canConfirmSchedule,
+	canEvaluateMentorship,
+	describeScheduleConfirmError,
+	formatConfirmationStatusLabel,
 	formatMentorshipStatusLabel,
+	formatScheduledDateTime,
+	formatSessionFormatLabel,
 	getMentorshipStatusInfo,
 	isSafeExternalUrl,
 	normalizeMentorProfile,
@@ -16,7 +23,9 @@ import {
 
 export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 	const theme = useTheme();
-	const { status, expertise = [] } = route.params ?? {};
+	const semantic = getSemanticColors(theme);
+	const { status, expertise = [], refreshAt } = route.params ?? {};
+	const hasStatusHero = status !== undefined;
 	const info = getMentorshipStatusInfo(status);
 
 	const [mentorships, setMentorships] = useState([]);
@@ -29,6 +38,10 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 	const [loadingMentorId, setLoadingMentorId] = useState(null);
 	const [profileErrorsByMentorId, setProfileErrorsByMentorId] = useState({});
 	const [linkError, setLinkError] = useState(null);
+
+	const [confirmingKey, setConfirmingKey] = useState(null);
+	const [scheduleFeedbackByKey, setScheduleFeedbackByKey] = useState({});
+	const [scheduleErrorByKey, setScheduleErrorByKey] = useState({});
 
 	const loadMentorships = useCallback(async ({ refresh = false } = {}) => {
 		if (refresh) {
@@ -51,7 +64,7 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 
 	useEffect(() => {
 		void loadMentorships();
-	}, [loadMentorships]);
+	}, [loadMentorships, refreshAt]);
 
 	const fetchMentorProfile = useCallback(
 		async (mentorId, { force = false } = {}) => {
@@ -97,20 +110,50 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 		[expandedKey, fetchMentorProfile]
 	);
 
-	const handleOpenSchedulingLink = useCallback(async url => {
+	const handleOpenExternalLink = useCallback(async (url, errorText) => {
 		setLinkError(null);
 
 		if (!isSafeExternalUrl(url)) {
-			setLinkError("Link de agendamento indisponível ou inválido.");
+			setLinkError(errorText);
 			return;
 		}
 
 		try {
 			await Linking.openURL(url.trim());
 		} catch {
-			setLinkError("Não foi possível abrir o link de agendamento.");
+			setLinkError(errorText);
 		}
 	}, []);
+
+	const handleConfirmSchedule = useCallback(
+		async (item, rowKey, confirmed) => {
+			if (!item?.id || confirmingKey) {
+				return;
+			}
+
+			setConfirmingKey(rowKey);
+			setScheduleErrorByKey(prev => ({ ...prev, [rowKey]: null }));
+			setScheduleFeedbackByKey(prev => ({ ...prev, [rowKey]: null }));
+
+			try {
+				await mentorshipService.confirmSchedule(item.id, confirmed);
+				setScheduleFeedbackByKey(prev => ({
+					...prev,
+					[rowKey]: confirmed
+						? "Horário confirmado com sucesso."
+						: "Horário recusado. A mentoria voltou para aguardando agendamento.",
+				}));
+				await loadMentorships({ refresh: true });
+			} catch (error) {
+				const parsed = parseError(error);
+				const message = describeScheduleConfirmError(error, parsed.message).message;
+				setScheduleErrorByKey(prev => ({ ...prev, [rowKey]: message }));
+			} finally {
+				setConfirmingKey(null);
+			}
+		},
+		[confirmingKey, loadMentorships]
+	);
 
 	return (
 		<ScrollView
@@ -122,27 +165,29 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 					tintColor={theme.colors.primary}
 				/>
 			}>
-			<View style={styles.hero}>
-				<View
-					importantForAccessibility="no-hide-descendants"
-					accessibilityElementsHidden
-					style={[styles.illustration, { backgroundColor: theme.colors.primaryContainer }]}>
-					<MaterialCommunityIcons name={info.icon} size={72} color={theme.colors.primary} />
-				</View>
+			{hasStatusHero ? (
+				<View style={styles.hero}>
+					<View
+						importantForAccessibility="no-hide-descendants"
+						accessibilityElementsHidden
+						style={[styles.illustration, { backgroundColor: theme.colors.primaryContainer }]}>
+						<MaterialCommunityIcons name={info.icon} size={72} color={theme.colors.primary} />
+					</View>
 
-				<View style={[styles.badge, { backgroundColor: theme.colors.primaryContainer }]}>
-					<Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
-						{info.label}
+					<View style={[styles.badge, { backgroundColor: theme.colors.primaryContainer }]}>
+						<Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+							{info.label}
+						</Text>
+					</View>
+
+					<Text variant="headlineSmall" accessibilityRole="header" style={styles.title}>
+						{info.title}
+					</Text>
+					<Text variant="bodyMedium" style={[styles.message, { color: theme.colors.onSurfaceVariant }]}>
+						{info.message}
 					</Text>
 				</View>
-
-				<Text variant="headlineSmall" accessibilityRole="header" style={styles.title}>
-					{info.title}
-				</Text>
-				<Text variant="bodyMedium" style={[styles.message, { color: theme.colors.onSurfaceVariant }]}>
-					{info.message}
-				</Text>
-			</View>
+			) : null}
 
 			{expertise.length > 0 ? (
 				<Surface elevation={1} style={[styles.card, { backgroundColor: theme.colors.surface }]}>
@@ -161,7 +206,9 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 				</Surface>
 			) : null}
 
-			<Surface elevation={1} style={[styles.card, { backgroundColor: theme.colors.surface }]}>
+			<Surface
+				elevation={1}
+				style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: semantic.cardBorder }]}>
 				<View style={styles.sectionHeader}>
 					<Text variant="titleMedium" accessibilityRole="header" style={styles.cardTitle}>
 						Minhas mentorias
@@ -201,6 +248,22 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 						const isLoadingProfile = hasMentor && loadingMentorId === item.mentorId;
 						const profileError = hasMentor ? profileErrorsByMentorId[item.mentorId] : null;
 
+						const session = item.scheduledSession;
+						const showScheduledSession = item.status === "scheduled" && Boolean(session);
+						const showConfirmActions = canConfirmSchedule(item);
+						const showEvaluateAction = canEvaluateMentorship(item);
+						const isCompletedOrEvaluated =
+							item.status === "completed" || item.menteeFeedbackSubmitted === true;
+						const formattedDateTime = showScheduledSession
+							? formatScheduledDateTime(session.scheduledAt)
+							: null;
+						const formattedFormat = showScheduledSession
+							? formatSessionFormatLabel(session.format)
+							: null;
+						const isConfirming = confirmingKey === key;
+						const scheduleFeedback = scheduleFeedbackByKey[key];
+						const scheduleError = scheduleErrorByKey[key];
+
 						return (
 							<View key={key}>
 								<Pressable
@@ -222,6 +285,153 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 									</View>
 									<Chip compact>{formatMentorshipStatusLabel(item.status)}</Chip>
 								</Pressable>
+
+								{showScheduledSession ? (
+									<View
+										style={[
+											styles.actionBox,
+											{
+												backgroundColor:
+													session.confirmationStatus === "confirmed"
+														? semantic.successBg
+														: semantic.infoBg,
+											},
+										]}>
+										<View style={styles.actionBoxHeader}>
+											<Text
+												variant="titleSmall"
+												style={[
+													styles.profileTitle,
+													{
+														color:
+															session.confirmationStatus === "confirmed"
+																? semantic.successText
+																: semantic.infoText,
+													},
+												]}>
+												Sessão agendada
+											</Text>
+											<Chip
+												compact
+												style={{ backgroundColor: theme.colors.surface }}>
+												{formatConfirmationStatusLabel(session.confirmationStatus)}
+											</Chip>
+										</View>
+
+										{formattedDateTime ? (
+											<Text variant="bodyMedium">Data e horário: {formattedDateTime}</Text>
+										) : null}
+										{session.duration ? (
+											<Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+												Duração: {session.duration} min
+											</Text>
+										) : null}
+										{formattedFormat ? (
+											<Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+												Formato: {formattedFormat}
+											</Text>
+										) : null}
+										{session.location ? (
+											<Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+												Local: {session.location}
+											</Text>
+										) : null}
+
+										{isSafeExternalUrl(session.meetingLink) ? (
+											<Button
+												mode="outlined"
+												compact
+												onPress={() =>
+													void handleOpenExternalLink(
+														session.meetingLink,
+														"Não foi possível abrir o link da reunião."
+													)
+												}>
+												Abrir link da reunião
+											</Button>
+										) : null}
+
+										{showConfirmActions ? (
+											<View style={styles.confirmButtonsRow}>
+												<Button
+													mode="contained"
+													compact
+													loading={isConfirming}
+													disabled={Boolean(confirmingKey)}
+													onPress={() => void handleConfirmSchedule(item, key, true)}
+													style={styles.confirmButton}>
+													Confirmar horário
+												</Button>
+												<Button
+													mode="outlined"
+													compact
+													disabled={Boolean(confirmingKey)}
+													onPress={() => void handleConfirmSchedule(item, key, false)}
+													style={styles.confirmButton}>
+													Recusar horário
+												</Button>
+											</View>
+										) : null}
+
+										{scheduleError ? (
+											<Text
+												variant="bodySmall"
+												accessibilityRole="alert"
+												style={{ color: theme.colors.error }}>
+												{scheduleError}
+											</Text>
+										) : null}
+									</View>
+								) : null}
+
+								{scheduleFeedback ? (
+									<Text
+										variant="bodySmall"
+										style={[styles.feedbackNotice, { color: theme.colors.primary }]}>
+										{scheduleFeedback}
+									</Text>
+								) : null}
+
+								{showEvaluateAction ? (
+									<View
+										style={[
+											styles.actionBox,
+											{ backgroundColor: semantic.warningBg },
+										]}>
+										<Text
+											variant="titleSmall"
+											style={[styles.profileTitle, { color: semantic.warningText }]}>
+											Sessão realizada
+										</Text>
+										<Text
+											variant="bodySmall"
+											style={{ color: semantic.warningText }}>
+											O mentor confirmou que a sessão aconteceu. Avalie sua experiência para
+											concluir a mentoria.
+										</Text>
+										<Button
+											mode="contained"
+											onPress={() =>
+												navigation.navigate("AvaliarMentoria", {
+													mentorshipId: item.id,
+													expertise: areas,
+												})
+											}>
+											Avaliar mentoria
+										</Button>
+									</View>
+								) : isCompletedOrEvaluated ? (
+									<View style={styles.evaluatedRow}>
+										<MaterialCommunityIcons
+											name="check-circle-outline"
+											size={18}
+											color={semantic.successText}
+										/>
+										<Text variant="bodySmall" style={{ color: semantic.successText }}>
+											Avaliação enviada
+										</Text>
+									</View>
+								) : null}
 
 								{isExpanded ? (
 									<View
@@ -272,7 +482,12 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 												{isSafeExternalUrl(profile.schedulingLink) ? (
 													<Button
 														mode="contained"
-														onPress={() => void handleOpenSchedulingLink(profile.schedulingLink)}>
+														onPress={() =>
+															void handleOpenExternalLink(
+																profile.schedulingLink,
+																"Não foi possível abrir o link de agendamento."
+															)
+														}>
 														Abrir link de agendamento
 													</Button>
 												) : (
@@ -302,8 +517,15 @@ export default function AcompanhamentoMentoriaScreen({ route, navigation }) {
 
 			<Button
 				mode="contained"
-				onPress={() => navigation.navigate("Inicio")}
+				onPress={() => navigation.navigate("SolicitarMentoria")}
 				style={styles.button}>
+				Solicitar nova mentoria
+			</Button>
+
+			<Button
+				mode="outlined"
+				onPress={() => navigation.navigate("Inicio")}
+				style={styles.secondaryButton}>
 				Voltar ao início
 			</Button>
 		</ScrollView>
@@ -344,6 +566,7 @@ const styles = StyleSheet.create({
 	card: {
 		padding: 20,
 		borderRadius: 20,
+		borderWidth: 1,
 		gap: 12,
 	},
 	sectionHeader: {
@@ -382,6 +605,38 @@ const styles = StyleSheet.create({
 		flex: 1,
 		gap: 4,
 	},
+	actionBox: {
+		borderRadius: 14,
+		padding: 14,
+		marginBottom: 10,
+		gap: 8,
+	},
+	actionBoxHeader: {
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "space-between",
+		flexWrap: "wrap",
+		gap: 8,
+	},
+	confirmButtonsRow: {
+		flexDirection: "row",
+		flexWrap: "wrap",
+		gap: 8,
+		marginTop: 4,
+	},
+	confirmButton: {
+		flexGrow: 1,
+		borderRadius: 10,
+	},
+	feedbackNotice: {
+		marginBottom: 10,
+	},
+	evaluatedRow: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 6,
+		marginBottom: 10,
+	},
 	mentorProfileBox: {
 		borderRadius: 14,
 		padding: 14,
@@ -396,5 +651,8 @@ const styles = StyleSheet.create({
 	button: {
 		borderRadius: 12,
 		marginTop: 8,
+	},
+	secondaryButton: {
+		borderRadius: 12,
 	},
 });

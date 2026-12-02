@@ -5,6 +5,7 @@ import { useAuth, parseError } from "@mentorias/auth";
 import { Button, Chip, Divider, Surface, Text, TextInput, useTheme } from "react-native-paper";
 
 import { voucherService } from "../services/api";
+import { getSemanticColors } from "../theme";
 
 const redeemErrorMessages = {
 	invalid_or_expired_voucher: "Este código é inválido, expirou ou já foi resgatado.",
@@ -38,6 +39,7 @@ function formatDate(value) {
 
 export default function HomeScreen() {
 	const theme = useTheme();
+	const semantic = getSemanticColors(theme);
 	const { user } = useAuth();
 	const [code, setCode] = useState("");
 	const [vouchers, setVouchers] = useState(null);
@@ -127,39 +129,44 @@ export default function HomeScreen() {
 			</View>
 
 			<Surface
-				elevation={1}
-				style={[styles.balanceCard, { backgroundColor: "#e8f5e9" }]}>
+				elevation={2}
+				style={[styles.balanceCard, { backgroundColor: semantic.headerBg }]}>
 				<View style={styles.balanceHeading}>
 					<MaterialCommunityIcons
 						name="ticket-confirmation-outline"
-						size={26}
-						color={theme.colors.primary}
+						size={24}
+						color={semantic.headerTint}
 					/>
-					<Text variant="titleMedium" style={{ color: theme.colors.primary }}>
+					<Text variant="titleMedium" style={{ color: semantic.headerTint, fontWeight: "600" }}>
 						Seus créditos
 					</Text>
 				</View>
 				<View style={styles.balanceValue}>
-					<Text variant="displayMedium" style={[styles.balanceNumber, { color: theme.colors.primary }]}>
+					<Text variant="displayMedium" style={[styles.balanceNumber, { color: semantic.headerTint }]}>
 						{loading && vouchers === null ? "…" : creditBalance ?? "—"}
 					</Text>
-					<Text variant="titleMedium" style={{ color: theme.colors.primary }}>
+					<Text variant="titleMedium" style={{ color: semantic.headerTint, opacity: 0.92 }}>
 						{creditBalance === 1 ? "crédito disponível" : "créditos disponíveis"}
 					</Text>
 				</View>
 				{loadError && (
 					<View style={styles.loadError}>
-						<Text variant="bodySmall" style={{ color: theme.colors.error }}>
+						<Text variant="bodySmall" style={{ color: "#FECACA" }}>
 							{parseError(loadError).message}
 						</Text>
-						<Button compact onPress={() => loadVouchers({ refresh: true })}>
+						<Button
+							compact
+							textColor={semantic.headerTint}
+							onPress={() => loadVouchers({ refresh: true })}>
 							Tentar novamente
 						</Button>
 					</View>
 				)}
 			</Surface>
 
-			<Surface elevation={1} style={[styles.card, { backgroundColor: theme.colors.surface }]}>
+			<Surface
+				elevation={1}
+				style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: semantic.cardBorder }]}>
 				<Text variant="titleLarge" style={styles.cardTitle}>
 					Resgatar voucher
 				</Text>
@@ -203,7 +210,9 @@ export default function HomeScreen() {
 				</Button>
 			</Surface>
 
-			<Surface elevation={1} style={[styles.card, { backgroundColor: theme.colors.surface }]}>
+			<Surface
+				elevation={1}
+				style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: semantic.cardBorder }]}>
 				<View style={styles.historyHeading}>
 					<Text variant="titleLarge" style={styles.cardTitle}>
 						Histórico de vouchers
@@ -287,6 +296,7 @@ const styles = StyleSheet.create({
 	card: {
 		padding: 20,
 		borderRadius: 20,
+		borderWidth: 1,
 	},
 	cardTitle: {
 		fontWeight: "700",
