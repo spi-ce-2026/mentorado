@@ -1,20 +1,16 @@
-import { DefaultTheme, NavigationContainer } from "@react-navigation/native";
+import { NavigationContainer } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import { PaperProvider, adaptNavigationTheme } from "react-native-paper";
+import { PaperProvider } from "react-native-paper";
 import { AuthProvider } from "@mentorias/auth";
 
+import { ThemeProvider, useAppTheme } from "./src/context/ThemeContext";
 import RootNavigator from "./src/navigation/RootNavigator";
-import { theme } from "./src/theme";
 
-const { LightTheme: navigationTheme } = adaptNavigationTheme({
-	reactNavigationLight: DefaultTheme,
-	materialLight: theme,
-});
+function ThemedApp() {
+	const { paperTheme, navigationTheme } = useAppTheme();
 
-// O AuthProvider usa componentes do React Native Paper, por isso fica dentro do PaperProvider.
-export default function App() {
 	return (
-		<PaperProvider theme={theme}>
+		<PaperProvider theme={paperTheme}>
 			<AuthProvider>
 				<NavigationContainer theme={navigationTheme}>
 					<StatusBar style="light" />
@@ -22,5 +18,14 @@ export default function App() {
 				</NavigationContainer>
 			</AuthProvider>
 		</PaperProvider>
+	);
+}
+
+// O AuthProvider usa componentes do React Native Paper, por isso fica dentro do PaperProvider.
+export default function App() {
+	return (
+		<ThemeProvider>
+			<ThemedApp />
+		</ThemeProvider>
 	);
 }

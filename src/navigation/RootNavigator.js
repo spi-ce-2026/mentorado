@@ -6,9 +6,11 @@ import { useAuth } from "@mentorias/auth";
 
 import AccountScreen from "../screens/AccountScreen";
 import AcompanhamentoMentoriaScreen from "../screens/AcompanhamentoMentoriaScreen";
+import AvaliarMentoriaScreen from "../screens/AvaliarMentoriaScreen";
 import HomeScreen from "../screens/HomeScreen";
 import LoginScreen from "../screens/LoginScreen";
 import SolicitarMentoriaScreen from "../screens/SolicitarMentoriaScreen";
+import { getSemanticColors } from "../theme";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -21,22 +23,29 @@ function TabIcon({ name, color, size }) {
 // Pilha da aba Mentoria. Navegar para "Inicio" (aba do resgate de voucher) sobe até o navegador de abas.
 function MentoriaStack() {
 	const theme = useTheme();
+	const semantic = getSemanticColors(theme);
 
 	return (
 		<MentoriaStackNav.Navigator
+			initialRouteName="AcompanhamentoMentoria"
 			screenOptions={{
-				headerStyle: { backgroundColor: theme.colors.primary },
-				headerTintColor: theme.colors.onPrimary,
+				headerStyle: { backgroundColor: semantic.headerBg },
+				headerTintColor: semantic.headerTint,
 			}}>
+			<MentoriaStackNav.Screen
+				name="AcompanhamentoMentoria"
+				component={AcompanhamentoMentoriaScreen}
+				options={{ title: "Minhas mentorias", headerBackVisible: false, gestureEnabled: false }}
+			/>
 			<MentoriaStackNav.Screen
 				name="SolicitarMentoria"
 				component={SolicitarMentoriaScreen}
 				options={{ title: "Solicitar mentoria" }}
 			/>
 			<MentoriaStackNav.Screen
-				name="AcompanhamentoMentoria"
-				component={AcompanhamentoMentoriaScreen}
-				options={{ title: "Acompanhamento", headerBackVisible: false, gestureEnabled: false }}
+				name="AvaliarMentoria"
+				component={AvaliarMentoriaScreen}
+				options={{ title: "Avaliar mentoria" }}
 			/>
 		</MentoriaStackNav.Navigator>
 	);
@@ -44,20 +53,26 @@ function MentoriaStack() {
 
 function MainTabs() {
 	const theme = useTheme();
+	const semantic = getSemanticColors(theme);
 
 	return (
 		<Tab.Navigator
 			screenOptions={{
-				headerStyle: { backgroundColor: theme.colors.primary },
-				headerTintColor: theme.colors.onPrimary,
+				headerStyle: { backgroundColor: semantic.headerBg },
+				headerTintColor: semantic.headerTint,
 				tabBarActiveTintColor: theme.colors.primary,
+				tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
+				tabBarStyle: {
+					backgroundColor: theme.colors.surface,
+					borderTopColor: semantic.cardBorder,
+				},
 			}}>
 			<Tab.Screen
 				name="Inicio"
 				component={HomeScreen}
 				options={{
 					title: "Início",
-					tabBarIcon: ({ color, size }) => <TabIcon name="home" color={color} size={size} />,
+					tabBarIcon: ({ color, size }) => <TabIcon name="home-outline" color={color} size={size} />,
 				}}
 			/>
 			<Tab.Screen
@@ -65,14 +80,18 @@ function MainTabs() {
 				component={MentoriaStack}
 				options={{
 					headerShown: false,
-					tabBarIcon: ({ color, size }) => <TabIcon name="account-heart-outline" color={color} size={size} />,
+					tabBarIcon: ({ color, size }) => (
+						<TabIcon name="account-heart-outline" color={color} size={size} />
+					),
 				}}
 			/>
 			<Tab.Screen
 				name="Conta"
 				component={AccountScreen}
 				options={{
-					tabBarIcon: ({ color, size }) => <TabIcon name="account-circle" color={color} size={size} />,
+					tabBarIcon: ({ color, size }) => (
+						<TabIcon name="account-circle-outline" color={color} size={size} />
+					),
 				}}
 			/>
 		</Tab.Navigator>

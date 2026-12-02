@@ -4,4 +4,8 @@ import { api } from "@mentorias/auth";
 export const mentorshipService = {
 	create: preferences => api.post("/mentorships", { preferences }),
 	listMine: () => api.get("/mentorships/mentee"),
+	confirmSchedule: (mentorshipId, confirmed) =>
+		api.post(`/mentorships/${encodeURIComponent(mentorshipId)}/schedule/confirm`, { confirmed }),
+	submitMenteeFeedback: (mentorshipId, payload) =>
+		api.post(`/mentorships/${encodeURIComponent(mentorshipId)}/feedback/mentee`, payload),
 };
