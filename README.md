@@ -1,18 +1,23 @@
 # UberHub Mentorias: app do mentorado
 
-App do mentorado da plataforma UberHub Mentorias, em React Native (Expo SDK 57). Este repositório é o *starter*: o login e a navegação base estão prontos, e as telas de cada funcionalidade ficam para a equipe. O backend já está no ar; aqui só tem o app.
+App do mentorado da plataforma UberHub Mentorias, em React Native (Expo SDK 57). O aplicativo está completo para a entrega da Sprint 5, cobrindo do login ao acompanhamento e avaliação das mentorias. O backend já está no ar; aqui só tem o app.
 
 Pacote Android: `com.professorangoti.mentoradoapp`. Os outros apps da plataforma são o [app do mentor](https://github.com/spi-ce-2026/mentor) e o [app do administrador](https://github.com/spi-ce-2026/administrador).
 
-## O que já vem pronto
+## Funcionalidades
 
 - Login com Google (Google Sign-In nativo → Firebase → `POST /auth/login`), sessão salva no AsyncStorage e restaurada ao abrir o app, e logout.
 - Cliente HTTP (`api`) que envia o token em toda chamada e renova a sessão quando a API responde 401.
-- Navegação base: Login e as abas Início e Conta. As telas vazias indicam o caso de uso que entra em cada uma.
-- Componentes `LoadingSpinner`, `EmptyState` e `ErrorDisplay`, e a tela Conta, com o usuário logado e o botão Sair.
-- ESLint, Jest com React Native Testing Library, testes de exemplo e o CI no GitHub Actions.
+- **UC04 — Resgatar voucher (Início)**: resgate de códigos, saldo de créditos e histórico de vouchers.
+- **UC05 — Solicitar mentoria**: seleção de áreas de interesse (`GET /tags`), preferências de idioma e formato da sessão.
+- **UC06 — Ver perfil do mentor**: consulta da mini bio, áreas e link de agendamento na mentoria com mentor atribuído.
+- **UC07 — Pedir troca de mentor**: solicitação com justificativa obrigatória de no mínimo 20 caracteres (RN38), analisada por um administrador.
+- **UC08 — Avaliar mentoria**: avaliação por estrelas e comentário opcional após conclusão da sessão, com aviso de voucher de recompensa quando elegível.
+- **UC09 — Acompanhar mentorias e confirmar horário**: listagem de mentorias, status em linguagem simples e confirmação ou recusa do horário agendado.
+- Todas as telas contam com estados de carregamento, vazio e erro com botão **Tentar novamente** quando aplicável.
+- ESLint, Jest com React Native Testing Library e o CI no GitHub Actions.
 
-A implementar: UC04 resgatar voucher, UC05 solicitar mentoria, UC06 ver o mentor, UC07 pedir troca, UC08 avaliar, UC09 histórico e confirmar ou recusar o horário da sessão. Os endpoints estão em [`docs/API.md`](docs/API.md), e os casos de uso e os mockups em [`docs/projeto`](docs/projeto).
+Os endpoints estão em [`docs/API.md`](docs/API.md), e os casos de uso e os mockups em [`docs/projeto`](docs/projeto).
 
 ## Pré-requisitos
 
@@ -32,6 +37,32 @@ npx expo run:android
 - O login Google não funciona no Expo Go. Use sempre `npx expo run:android`, que gera um *development build*.
 - O app usa o backend de integração no Heroku, que já é o padrão do `app.config.js`. Só defina `EXPO_PUBLIC_API_BASE_URL` no `.env` se o professor indicar outro backend.
 - Depois de mudar o `.env`, reinicie o Metro limpando o cache: `npx expo start -c`.
+
+## Gerar o APK de release
+
+As variáveis do `.env` são incorporadas ao bundle em tempo de build, então configure o `.env` antes de gerar o APK.
+
+Se a pasta `android/` ainda não existir ou você tiver alterado configurações nativas, gere o projeto Android primeiro:
+
+```bash
+npx expo prebuild -p android
+```
+
+Para compilar o APK de release:
+
+```bash
+cd android && ./gradlew assembleRelease
+```
+
+No Windows, use `gradlew.bat assembleRelease` dentro de `android/`.
+
+O APK gerado fica em `android/app/build/outputs/apk/release/app-release.apk`. Para instalar em um dispositivo ou emulador conectado via USB:
+
+```bash
+adb install -r android/app/build/outputs/apk/release/app-release.apk
+```
+
+> **Nota de assinatura:** o build `release` em `android/app/build.gradle` usa `signingConfig signingConfigs.debug`, adequado para instalação direta em dispositivos de teste, mas não para publicação na Google Play Store.
 
 ## Usando o login nas telas
 
@@ -94,6 +125,8 @@ npm test                           # app
 npm run lint -w @mentorias/auth    # pacote
 npm test -w @mentorias/auth        # pacote
 ```
+
+Se houver erro do Watchman no ambiente ao rodar os testes, execute `npx jest --no-watchman`.
 
 O CI roda os quatro em todo pull request, e o PR só entra com todos passando.
 
