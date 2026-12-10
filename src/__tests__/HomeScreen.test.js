@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { PaperProvider } from "react-native-paper";
 import { useAuth } from "@mentorias/auth";
 
 import { voucherService } from "../services/api";
+import { mentorshipService } from "../services/mentorshipService";
 import HomeScreen from "../screens/HomeScreen";
 
 jest.mock("@mentorias/auth", () => ({
@@ -21,10 +22,16 @@ jest.mock("../services/api", () => ({
 	},
 }));
 
-const renderHome = () =>
+jest.mock("../services/mentorshipService", () => ({
+	mentorshipService: {
+		listMine: jest.fn(),
+	},
+}));
+
+const renderHome = navigation =>
 	render(
 		<PaperProvider>
-			<HomeScreen />
+			<HomeScreen navigation={navigation} />
 		</PaperProvider>
 	);
 
@@ -32,6 +39,7 @@ describe("HomeScreen UC04", () => {
 	beforeEach(() => {
 		jest.resetAllMocks();
 		useAuth.mockReturnValue({ user: { name: "Ana Exemplo" } });
+		mentorshipService.listMine.mockResolvedValue({ data: [] });
 	});
 
 	it("exibe os créditos calculados a partir dos vouchers resgatados", async () => {
@@ -85,5 +93,51 @@ describe("HomeScreen UC04", () => {
 		await waitFor(() =>
 			expect(screen.getByText("Este código é inválido, expirou ou já foi resgatado.")).toBeTruthy()
 		);
+	});
+
+	it("desconta voucher resgatado que já está vinculado a uma mentoria", async () => {
+		voucherService.listMine.mockResolvedValue({
+			data: [{ id: "voucher-1", code: "ABC123", status: "redeemed" }],
+		});
+		mentorshipService.listMine.mockResolvedValue({
+			data: [{ id: "ment-1", voucherId: "voucher-1", status: "matched" }],
+		});
+
+		renderHome();
+
+		await waitFor(() => expect(screen.getByText("0", { exact: true })).toBeTruthy());
+		expect(screen.getByText("créditos disponíveis")).toBeTruthy();
+	});
+
+	it("recarrega os vouchers quando a aba Início recebe foco novamente", async () => {
+		let focusHandler;
+		const navigation = {
+			addListener: jest.fn((event, callback) => {
+				if (event === "focus") {
+					focusHandler = callback;
+				}
+				return jest.fn();
+			}),
+		};
+
+		voucherService.listMine
+			.mockResolvedValueOnce({
+				data: [{ id: "voucher-1", code: "ABC123", status: "redeemed" }],
+			})
+			.mockResolvedValueOnce({
+				data: [{ id: "voucher-1", code: "ABC123", status: "used" }],
+			});
+
+		renderHome(navigation);
+
+		await waitFor(() => expect(screen.getByText("1", { exact: true })).toBeTruthy());
+		expect(voucherService.listMine).toHaveBeenCalledTimes(1);
+
+		await act(async () => {
+			focusHandler();
+		});
+
+		await waitFor(() => expect(screen.getByText("0", { exact: true })).toBeTruthy());
+		expect(voucherService.listMine).toHaveBeenCalledTimes(2);
 	});
 });

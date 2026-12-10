@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useAuth, parseError } from "@mentorias/auth";
 import { Button, Chip, Divider, Surface, Text, TextInput, useTheme } from "react-native-paper";
 
 import { voucherService } from "../services/api";
+import { fetchCreditSummary } from "../services/creditService";
 import { getSemanticColors } from "../theme";
 
 const redeemErrorMessages = {
@@ -37,12 +38,13 @@ function formatDate(value) {
 	return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString("pt-BR");
 }
 
-export default function HomeScreen() {
+export default function HomeScreen({ navigation } = {}) {
 	const theme = useTheme();
 	const semantic = getSemanticColors(theme);
 	const { user } = useAuth();
 	const [code, setCode] = useState("");
 	const [vouchers, setVouchers] = useState(null);
+	const [credits, setCredits] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [refreshing, setRefreshing] = useState(false);
 	const [redeeming, setRedeeming] = useState(false);
@@ -59,13 +61,9 @@ export default function HomeScreen() {
 		setLoadError(null);
 
 		try {
-			const response = await voucherService.listMine();
-			const list = Array.isArray(response.data) ? response.data : response.data?.vouchers;
-			if (!Array.isArray(list)) {
-				throw new Error("A resposta do histórico de vouchers está em um formato inválido.");
-			}
-
+			const { vouchers: list, credits: available } = await fetchCreditSummary();
 			setVouchers(list);
+			setCredits(available);
 			return true;
 		} catch (error) {
 			setLoadError(error);
@@ -79,6 +77,15 @@ export default function HomeScreen() {
 	useEffect(() => {
 		void loadVouchers();
 	}, [loadVouchers]);
+
+	useEffect(() => {
+		if (!navigation?.addListener) {
+			return undefined;
+		}
+		return navigation.addListener("focus", () => {
+			void loadVouchers({ refresh: true });
+		});
+	}, [navigation, loadVouchers]);
 
 	const handleRedeem = async () => {
 		const normalizedCode = code.trim();
@@ -106,7 +113,7 @@ export default function HomeScreen() {
 		}
 	};
 
-	const creditBalance = vouchers?.filter(voucher => voucher.status === "redeemed").length;
+	const creditBalance = credits ?? undefined;
 	const firstName = user?.name?.split(" ")[0] || "";
 
 	return (
@@ -220,9 +227,12 @@ export default function HomeScreen() {
 					<MaterialCommunityIcons name="history" size={24} color={theme.colors.primary} />
 				</View>
 				{loading && vouchers === null ? (
-					<Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-						Carregando histórico...
-					</Text>
+					<View style={styles.loadingRow}>
+						<ActivityIndicator color={theme.colors.primary} />
+						<Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+							Carregando histórico...
+						</Text>
+					</View>
 				) : vouchers?.length ? (
 					vouchers.map((voucher, index) => {
 						const key = voucher.id || voucher.code || `voucher-${index}`;
@@ -332,5 +342,11 @@ const styles = StyleSheet.create({
 	historyDetails: {
 		flex: 1,
 		gap: 4,
+	},
+	loadingRow: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 10,
+		paddingVertical: 8,
 	},
 });
