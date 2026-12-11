@@ -8,4 +8,9 @@ export const mentorshipService = {
 		api.post(`/mentorships/${encodeURIComponent(mentorshipId)}/schedule/confirm`, { confirmed }),
 	submitMenteeFeedback: (mentorshipId, payload) =>
 		api.post(`/mentorships/${encodeURIComponent(mentorshipId)}/feedback/mentee`, payload),
+	requestMentorChange: (mentorshipId, reason) =>
+		api.post(`/mentorships/${encodeURIComponent(mentorshipId)}/request-change`, {
+			changeType: "mentor_change",
+			reason,
+		}),
 };

@@ -98,6 +98,50 @@ export function describeSubmitError(error, fallbackMessage) {
 	return { code, message: fallbackMessage };
 }
 
+export const NO_CREDITS_MESSAGE =
+	"Você não tem créditos de voucher disponíveis para solicitar uma mentoria.";
+
+/** Normaliza a resposta de GET /admin/vouchers/mine em uma lista de vouchers. */
+export function normalizeVoucherList(data) {
+	if (Array.isArray(data)) {
+		return data;
+	}
+
+	if (Array.isArray(data?.vouchers)) {
+		return data.vouchers;
+	}
+
+	throw new Error("A resposta do histórico de vouchers está em um formato inválido.");
+}
+
+/**
+ * Conta créditos disponíveis de forma defensiva: vouchers com status "redeemed"
+ * cujo id ainda não esteja vinculado como voucherId em nenhuma mentoria.
+ */
+export function countAvailableCredits(vouchers, mentorships = []) {
+	if (!Array.isArray(vouchers)) {
+		return 0;
+	}
+
+	const usedIds = new Set();
+	if (Array.isArray(mentorships)) {
+		mentorships.forEach(mentorship => {
+			if (mentorship?.voucherId) {
+				usedIds.add(mentorship.voucherId);
+			}
+		});
+	}
+
+	return vouchers.filter(voucher => {
+		const status =
+			typeof voucher?.status === "string" ? voucher.status.trim().toLowerCase() : "";
+		if (status !== "redeemed") {
+			return false;
+		}
+		return !(voucher.id && usedIds.has(voucher.id));
+	}).length;
+}
+
 const STATUS_INFO = {
 	pending_match: {
 		icon: "account-search-outline",
@@ -111,6 +155,13 @@ const STATUS_INFO = {
 		label: "Mentor definido",
 		title: "Sua solicitação já tem um mentor",
 		message: "Um mentor foi definido para a sua solicitação. O horário ainda precisa ser agendado.",
+	},
+	change_requested: {
+		icon: "account-switch-outline",
+		label: "Troca solicitada",
+		title: "Pedido de troca em análise",
+		message:
+			"Um administrador vai analisar sua justificativa. Se aprovado, buscaremos outro mentor para você.",
 	},
 };
 
@@ -345,4 +396,88 @@ export function describeFeedbackError(error, fallbackMessage) {
 	}
 
 	return { code, message: fallbackMessage };
+}
+
+export const CHANGE_REASON_MIN_LENGTH = 20;
+
+/** Indica se o mentorado pode solicitar troca de mentor (UC07: mentor atribuído e antes da sessão). */
+export function canRequestMentorChange(mentorship) {
+	if (!mentorship?.id || !mentorship?.mentorId || typeof mentorship.status !== "string") {
+		return false;
+	}
+	const normalized = mentorship.status.trim().toLowerCase();
+	return normalized === "matched" || normalized === "scheduled";
+}
+
+/** Valida justificativa da troca de mentor (RN38: mínimo de 20 caracteres). */
+export function validateMentorChangeReason(reason) {
+	const trimmedLength = typeof reason === "string" ? reason.trim().length : 0;
+	if (trimmedLength >= CHANGE_REASON_MIN_LENGTH) {
+		return {};
+	}
+	const missing = CHANGE_REASON_MIN_LENGTH - trimmedLength;
+	return {
+		reason: `A justificativa deve ter pelo menos ${CHANGE_REASON_MIN_LENGTH} caracteres. Faltam ${missing}.`,
+	};
+}
+
+/** Interpreta erros conhecidos de POST /mentorships/{id}/request-change (UC07). */
+export function describeMentorChangeError(error, fallbackMessage) {
+	const code = error?.response?.data?.error ?? null;
+	const status = error?.response?.status ?? null;
+
+	if (status === 409 || (typeof code === "string" && code.toLowerCase().includes("status"))) {
+		return {
+			code,
+			message:
+				"Esta mentoria não permite mais pedir troca de mentor. Atualize a lista para ver o status atual.",
+		};
+	}
+
+	if (status === 403) {
+		return {
+			code,
+			message: "Você não tem permissão para pedir a troca nesta mentoria.",
+		};
+	}
+
+	if (status === 404) {
+		return {
+			code,
+			message: "Mentoria não encontrada. Atualize a lista e tente novamente.",
+		};
+	}
+
+	return { code, message: fallbackMessage };
+}
+
+/** Indica se a mentoria já foi concluída ou avaliada pelo mentorado. */
+export function isMentorshipCompleted(mentorship) {
+	if (!mentorship) {
+		return false;
+	}
+	if (mentorship.menteeFeedbackSubmitted === true) {
+		return true;
+	}
+	return typeof mentorship.status === "string" && mentorship.status.trim().toLowerCase() === "completed";
+}
+
+/** Filtra a lista de mentorias para exibição em abas/chips (all, active, completed). */
+export function filterMentorshipsByGroup(mentorships, group = "all") {
+	if (!Array.isArray(mentorships)) {
+		return [];
+	}
+	if (group === "completed") {
+		return mentorships.filter(isMentorshipCompleted);
+	}
+	if (group === "active") {
+		return mentorships.filter(item => {
+			if (isMentorshipCompleted(item)) {
+				return false;
+			}
+			const normalized = typeof item?.status === "string" ? item.status.trim().toLowerCase() : "";
+			return normalized !== "cancelled";
+		});
+	}
+	return mentorships;
 }

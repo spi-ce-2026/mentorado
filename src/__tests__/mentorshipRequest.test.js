@@ -3,18 +3,25 @@ import {
 	buildPreferences,
 	canConfirmSchedule,
 	canEvaluateMentorship,
+	canRequestMentorChange,
+	countAvailableCredits,
 	describeFeedbackError,
+	describeMentorChangeError,
 	describeScheduleConfirmError,
 	describeSubmitError,
+	filterMentorshipsByGroup,
 	formatConfirmationStatusLabel,
 	formatScheduledDateTime,
 	formatSessionFormatLabel,
 	getMentorshipStatusInfo,
 	groupTagsByCategory,
 	isEligibleForRewardVoucher,
+	isMentorshipCompleted,
 	normalizeTags,
+	normalizeVoucherList,
 	toggleItem,
 	validateMenteeFeedback,
+	validateMentorChangeReason,
 	validateMentorshipForm,
 } from "../utils/mentorshipRequest";
 
@@ -184,5 +191,90 @@ describe("mentorshipRequest utils", () => {
 				"fallback"
 			).message
 		).toContain("já enviou");
+	});
+
+	it("verifica elegibilidade e valida justificativa de troca de mentor (UC07 / RN38)", () => {
+		expect(
+			canRequestMentorChange({ id: "m-1", mentorId: "mentor-1", status: "matched" })
+		).toBe(true);
+		expect(
+			canRequestMentorChange({ id: "m-2", mentorId: "mentor-1", status: "scheduled" })
+		).toBe(true);
+		expect(
+			canRequestMentorChange({ id: "m-3", mentorId: null, status: "matched" })
+		).toBe(false);
+		expect(
+			canRequestMentorChange({ id: "m-4", mentorId: "mentor-1", status: "in_progress" })
+		).toBe(false);
+		expect(
+			canRequestMentorChange({ id: "m-5", mentorId: "mentor-1", status: "completed" })
+		).toBe(false);
+		expect(
+			canRequestMentorChange({ id: "m-6", mentorId: "mentor-1", status: "change_requested" })
+		).toBe(false);
+
+		expect(validateMentorChangeReason("a".repeat(19))).toEqual({
+			reason: "A justificativa deve ter pelo menos 20 caracteres. Faltam 1.",
+		});
+		expect(validateMentorChangeReason(`   ${"a".repeat(10)}   `)).toEqual({
+			reason: "A justificativa deve ter pelo menos 20 caracteres. Faltam 10.",
+		});
+		expect(validateMentorChangeReason("a".repeat(20))).toEqual({});
+
+		expect(
+			describeMentorChangeError({ response: { status: 409, data: {} } }, "fallback").message
+		).toContain("não permite mais pedir troca");
+		expect(
+			describeMentorChangeError({ response: { status: 403, data: {} } }, "fallback").message
+		).toContain("não tem permissão");
+		expect(
+			describeMentorChangeError({ response: { status: 500, data: {} } }, "fallback").message
+		).toBe("fallback");
+	});
+
+	it("normaliza vouchers e conta créditos disponíveis ignorando os já vinculados a mentorias", () => {
+		expect(normalizeVoucherList([{ id: "v-1" }])).toEqual([{ id: "v-1" }]);
+		expect(normalizeVoucherList({ vouchers: [{ id: "v-2" }] })).toEqual([{ id: "v-2" }]);
+		expect(() => normalizeVoucherList({ data: [] })).toThrow("formato inválido");
+
+		const vouchers = [
+			{ id: "v-1", status: "redeemed" },
+			{ id: "v-2", status: "redeemed" },
+			{ id: "v-3", status: "used" },
+			{ id: "v-4", status: "active" },
+		];
+
+		expect(countAvailableCredits(vouchers)).toBe(2);
+		expect(
+			countAvailableCredits(vouchers, [{ id: "m-1", voucherId: "v-1", status: "matched" }])
+		).toBe(1);
+		expect(
+			countAvailableCredits(vouchers, [
+				{ id: "m-1", voucherId: "v-1", status: "matched" },
+				{ id: "m-2", voucherId: "v-2", status: "completed" },
+			])
+		).toBe(0);
+	});
+
+	it("classifica mentorias concluídas e filtra grupos (all, active, completed)", () => {
+		const list = [
+			{ id: "m-1", status: "matched" },
+			{ id: "m-2", status: "in_progress", menteeFeedbackSubmitted: true },
+			{ id: "m-3", status: "completed" },
+			{ id: "m-4", status: "cancelled" },
+		];
+
+		expect(isMentorshipCompleted(list[0])).toBe(false);
+		expect(isMentorshipCompleted(list[1])).toBe(true);
+		expect(isMentorshipCompleted(list[2])).toBe(true);
+
+		expect(filterMentorshipsByGroup(list, "all").map(i => i.id)).toEqual([
+			"m-1",
+			"m-2",
+			"m-3",
+			"m-4",
+		]);
+		expect(filterMentorshipsByGroup(list, "active").map(i => i.id)).toEqual(["m-1"]);
+		expect(filterMentorshipsByGroup(list, "completed").map(i => i.id)).toEqual(["m-2", "m-3"]);
 	});
 });

@@ -13,8 +13,10 @@ import {
 	SESSION_FORMAT_OPTIONS,
 } from "../config/mentorshipOptions";
 import { tagService } from "../services/api";
+import { fetchCreditSummary } from "../services/creditService";
 import { mentorshipService } from "../services/mentorshipService";
 import {
+	NO_CREDITS_MESSAGE,
 	buildPreferences,
 	describeSubmitError,
 	groupTagsByCategory,
@@ -64,9 +66,27 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 	const [submitError, setSubmitError] = useState(null);
 	const [tagSearch, setTagSearch] = useState("");
 	const [expandedCategories, setExpandedCategories] = useState({});
+	const [credits, setCredits] = useState(null);
+	const [checkingCredits, setCheckingCredits] = useState(true);
+	const [creditsError, setCreditsError] = useState(null);
 	// Trava síncrona: o estado "submitting" só vale depois do re-render, então dois toques rápidos
 	// poderiam disparar duas requisições antes dele.
 	const submittingRef = useRef(false);
+
+	const loadCredits = useCallback(async () => {
+		setCheckingCredits(true);
+		setCreditsError(null);
+		try {
+			const { credits: available } = await fetchCreditSummary();
+			setCredits(available);
+			return available;
+		} catch (error) {
+			setCreditsError(error);
+			return null;
+		} finally {
+			setCheckingCredits(false);
+		}
+	}, []);
 
 	const loadTags = useCallback(async () => {
 		setLoadingTags(true);
@@ -83,7 +103,17 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 
 	useEffect(() => {
 		void loadTags();
-	}, [loadTags]);
+		void loadCredits();
+	}, [loadTags, loadCredits]);
+
+	useEffect(() => {
+		if (!navigation?.addListener) {
+			return undefined;
+		}
+		return navigation.addListener("focus", () => {
+			void loadCredits();
+		});
+	}, [navigation, loadCredits]);
 
 	const handleToggleExpertise = name => {
 		setExpertise(current => toggleItem(current, name));
@@ -94,14 +124,21 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 		setAvailableTimes(current => toggleItem(current, value));
 	};
 
-	const handleSubmit = async () => {
-		if (submittingRef.current) {
+	const hasNoCredits = credits === 0;
+
+	const handleSubmit = async ({ skipCreditCheck = false } = {}) => {
+		if (submittingRef.current || (!skipCreditCheck && checkingCredits)) {
 			return;
 		}
 
 		const validationErrors = validateMentorshipForm({ expertise });
 		setErrors(validationErrors);
 		if (Object.keys(validationErrors).length > 0) {
+			return;
+		}
+
+		if (!skipCreditCheck && hasNoCredits) {
+			setSubmitError({ code: "voucher_required", message: NO_CREDITS_MESSAGE });
 			return;
 		}
 
@@ -123,11 +160,25 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 				expertise: [...expertise],
 			});
 		} catch (error) {
-			setSubmitError(describeSubmitError(error, parseError(error).message));
+			const described = describeSubmitError(error, parseError(error).message);
+			if (described.code === "voucher_required") {
+				setCredits(0);
+			}
+			setSubmitError(described);
 		} finally {
 			submittingRef.current = false;
 			setSubmitting(false);
 		}
+	};
+
+	const handleRetryWithCredits = async () => {
+		const available = await loadCredits();
+		if (available === 0) {
+			setSubmitError({ code: "voucher_required", message: NO_CREDITS_MESSAGE });
+			return;
+		}
+		setSubmitError(null);
+		await handleSubmit({ skipCreditCheck: available !== 0 });
 	};
 
 	const allGroups = groupTagsByCategory(tags);
@@ -147,6 +198,7 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 	const shouldCollapseByDefault = tags.length > 12;
 	const expertiseCount = expertise.length;
 	const isVoucherRequired = submitError?.code === "voucher_required";
+	const showVoucherCard = isVoucherRequired || hasNoCredits;
 
 	const handleToggleCategory = category => {
 		setExpandedCategories(current => ({
@@ -166,7 +218,36 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 				</Text>
 			</View>
 
-			{isVoucherRequired ? (
+			{checkingCredits ? (
+				<Surface elevation={1} style={[styles.creditCard, { backgroundColor: theme.colors.surface }]}>
+					<ActivityIndicator color={theme.colors.primary} accessibilityLabel="Verificando seus créditos" />
+					<Text variant="bodyMedium">Verificando seus créditos...</Text>
+				</Surface>
+			) : creditsError ? (
+				<Surface elevation={1} style={[styles.card, { backgroundColor: theme.colors.surface }]}>
+					<Text variant="bodyMedium" style={{ color: theme.colors.error }}>
+						Não foi possível verificar seus créditos.
+					</Text>
+					<Button mode="outlined" onPress={loadCredits} style={styles.secondaryButton}>
+						Tentar novamente
+					</Button>
+				</Surface>
+			) : credits > 0 ? (
+				<Surface
+					elevation={1}
+					style={[styles.creditCard, { backgroundColor: theme.colors.primaryContainer }]}>
+					<MaterialCommunityIcons
+						name="ticket-confirmation-outline"
+						size={22}
+						color={theme.colors.onPrimaryContainer}
+					/>
+					<Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer, fontWeight: "600" }}>
+						Você tem {credits} {credits === 1 ? "crédito disponível" : "créditos disponíveis"}.
+					</Text>
+				</Surface>
+			) : null}
+
+			{showVoucherCard ? (
 				<Surface elevation={1} style={[styles.card, { backgroundColor: theme.colors.errorContainer }]}>
 					<View style={styles.voucherHeading}>
 						<MaterialCommunityIcons name="ticket-confirmation-outline" size={26} color={theme.colors.onErrorContainer} />
@@ -175,7 +256,7 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 						</Text>
 					</View>
 					<Text variant="bodyMedium" accessibilityLiveRegion="polite" style={{ color: theme.colors.onErrorContainer, marginTop: 8 }}>
-						{submitError.message} Resgate seu código na aba Início e volte aqui: suas escolhas continuam preenchidas.
+						{submitError?.message ?? NO_CREDITS_MESSAGE} Resgate seu código na aba Início e volte aqui: suas escolhas continuam preenchidas.
 					</Text>
 					<Button
 						mode="contained"
@@ -185,8 +266,8 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 					</Button>
 					<Button
 						mode="outlined"
-						onPress={handleSubmit}
-						disabled={submitting}
+						onPress={() => void handleRetryWithCredits()}
+						disabled={submitting || checkingCredits}
 						style={styles.secondaryButton}>
 						Já resgatei, enviar novamente
 					</Button>
@@ -379,7 +460,7 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 				)}
 			</FormSection>
 
-			{submitError && !isVoucherRequired ? (
+			{submitError && !showVoucherCard ? (
 				<Text
 					variant="bodyMedium"
 					accessibilityRole="alert"
@@ -391,9 +472,9 @@ export default function SolicitarMentoriaScreen({ navigation }) {
 
 			<Button
 				mode="contained"
-				onPress={handleSubmit}
+				onPress={() => void handleSubmit()}
 				loading={submitting}
-				disabled={submitting}
+				disabled={submitting || checkingCredits || hasNoCredits}
 				accessibilityHint="Envia a solicitação de mentoria com as preferências escolhidas"
 				style={styles.submitButton}>
 				Solicitar mentoria
@@ -418,6 +499,14 @@ const styles = StyleSheet.create({
 		padding: 20,
 		borderRadius: 20,
 		gap: 8,
+	},
+	creditCard: {
+		paddingHorizontal: 16,
+		paddingVertical: 14,
+		borderRadius: 16,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 10,
 	},
 	sectionTitle: {
 		fontWeight: "700",

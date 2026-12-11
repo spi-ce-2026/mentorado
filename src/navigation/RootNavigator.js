@@ -10,6 +10,7 @@ import AvaliarMentoriaScreen from "../screens/AvaliarMentoriaScreen";
 import HomeScreen from "../screens/HomeScreen";
 import LoginScreen from "../screens/LoginScreen";
 import SolicitarMentoriaScreen from "../screens/SolicitarMentoriaScreen";
+import SolicitarTrocaMentorScreen from "../screens/SolicitarTrocaMentorScreen";
 import { getSemanticColors } from "../theme";
 
 const Stack = createNativeStackNavigator();
@@ -46,6 +47,11 @@ function MentoriaStack() {
 				name="AvaliarMentoria"
 				component={AvaliarMentoriaScreen}
 				options={{ title: "Avaliar mentoria" }}
+			/>
+			<MentoriaStackNav.Screen
+				name="SolicitarTrocaMentor"
+				component={SolicitarTrocaMentorScreen}
+				options={{ title: "Trocar mentor" }}
 			/>
 		</MentoriaStackNav.Navigator>
 	);

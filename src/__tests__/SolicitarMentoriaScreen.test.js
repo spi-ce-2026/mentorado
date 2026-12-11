@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { PaperProvider } from "react-native-paper";
 import { Linking } from "react-native";
 
-import { tagService } from "../services/api";
+import { tagService, voucherService } from "../services/api";
 import { mentorshipService } from "../services/mentorshipService";
 import SolicitarMentoriaScreen from "../screens/SolicitarMentoriaScreen";
 import AcompanhamentoMentoriaScreen from "../screens/AcompanhamentoMentoriaScreen";
@@ -19,6 +19,7 @@ jest.mock("@expo/vector-icons", () => ({
 
 jest.mock("../services/api", () => ({
 	tagService: { list: jest.fn() },
+	voucherService: { listMine: jest.fn() },
 }));
 
 jest.mock("../services/mentorshipService", () => ({
@@ -55,6 +56,9 @@ describe("SolicitarMentoriaScreen UC05", () => {
 	beforeEach(() => {
 		jest.resetAllMocks();
 		mentorshipService.listMine.mockResolvedValue({ data: [] });
+		voucherService.listMine.mockResolvedValue({
+			data: [{ id: "v-1", status: "redeemed" }],
+		});
 	});
 
 	// 1. Carregamento bem-sucedido de GET /tags
@@ -117,6 +121,7 @@ describe("SolicitarMentoriaScreen UC05", () => {
 		tagService.list.mockResolvedValue({ data: TAGS });
 		renderScreen();
 		await screen.findByRole("checkbox", { name: "Java" });
+		await screen.findByText(/1 crédito disponível/);
 
 		submit();
 
@@ -197,7 +202,9 @@ describe("SolicitarMentoriaScreen UC05", () => {
 
 		// Ao voltar, a tela ainda tem a seleção: basta reenviar.
 		expect(screen.getByRole("checkbox", { name: "Java" }).props.accessibilityState.checked).toBe(true);
-		fireEvent.press(screen.getByRole("button", { name: "Já resgatei, enviar novamente" }));
+		await act(async () => {
+			fireEvent.press(screen.getByRole("button", { name: "Já resgatei, enviar novamente" }));
+		});
 
 		await waitFor(() =>
 			expect(navigation.replace).toHaveBeenCalledWith("AcompanhamentoMentoria", {
@@ -205,6 +212,49 @@ describe("SolicitarMentoriaScreen UC05", () => {
 				expertise: ["Java"],
 			})
 		);
+	});
+
+	it("bloqueia envio antes de chamar a API quando não há créditos disponíveis", async () => {
+		tagService.list.mockResolvedValue({ data: TAGS });
+		voucherService.listMine.mockResolvedValue({ data: [{ id: "v-1", status: "used" }] });
+		renderScreen();
+
+		fireEvent.press(await screen.findByRole("checkbox", { name: "Java" }));
+		expect(await screen.findByText("Voucher necessário")).toBeTruthy();
+		expect(
+			screen.getByText(/Você não tem créditos de voucher disponíveis para solicitar uma mentoria/)
+		).toBeTruthy();
+
+		submit();
+		expect(mentorshipService.create).not.toHaveBeenCalled();
+	});
+
+	it("trata voucher redeemed já vinculado a uma mentoria como sem crédito", async () => {
+		tagService.list.mockResolvedValue({ data: TAGS });
+		voucherService.listMine.mockResolvedValue({ data: [{ id: "v-1", status: "redeemed" }] });
+		mentorshipService.listMine.mockResolvedValue({
+			data: [{ id: "m-1", voucherId: "v-1", status: "matched" }],
+		});
+		renderScreen();
+
+		fireEvent.press(await screen.findByRole("checkbox", { name: "Java" }));
+		expect(await screen.findByText("Voucher necessário")).toBeTruthy();
+
+		submit();
+		expect(mentorshipService.create).not.toHaveBeenCalled();
+	});
+
+	it("exibe erro ao falhar verificação de créditos e permite tentar novamente", async () => {
+		tagService.list.mockResolvedValue({ data: TAGS });
+		voucherService.listMine
+			.mockRejectedValueOnce(new Error("Network Error"))
+			.mockResolvedValueOnce({ data: [{ id: "v-1", status: "redeemed" }] });
+		renderScreen();
+
+		expect(await screen.findByText("Não foi possível verificar seus créditos.")).toBeTruthy();
+		fireEvent.press(screen.getByRole("button", { name: "Tentar novamente" }));
+
+		expect(await screen.findByText(/1 crédito disponível/)).toBeTruthy();
 	});
 
 	// 11. Prevenção de envios duplicados
